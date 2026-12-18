@@ -1,0 +1,8 @@
+fill-color=0xFFFFFF
+
+[layer]
+img="background2-16.png"
+fitX=true
+fitY=true
+repeatX=true
+repeatY=false
