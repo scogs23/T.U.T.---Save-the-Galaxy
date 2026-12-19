@@ -1,0 +1,8 @@
+/.vscode
+*.dat
+*.sav
+*progress.json
+*_autosave.lvlx
+*.lvlx.bak
+*_autosave-1.lvlx
+*_autosave-0.lvlx
