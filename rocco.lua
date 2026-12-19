@@ -152,8 +152,8 @@ rocco.afterlifetime = 32
 ---@type table<number>
 rocco.intangibleBlocks = {687, 1283, 1284, 1285, 1286, 1287, 1288, 1289, 1290, 1291}
 
--- If rocco's dashes can harm enemies
----@type boolean
+-- If rocco's dashes can harm enemies. It can also be the harm type to inflict on them.
+---@type boolean|integer
 rocco.dashCanHarm = true
 
 -- If rocco's dashes can hit blocks
