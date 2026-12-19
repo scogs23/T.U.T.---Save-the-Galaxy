@@ -16,6 +16,8 @@ function rocco.onInitAPI()
     registerEvent(rocco,"onTick")
     registerEvent(rocco,"onTickEnd")
     registerEvent(rocco,"onDraw")
+
+    registerEvent(rocco,"onNPCHarm")
 end
 
 --Loads an img from the rocco.id directory. Will also attempt to load from a regular place if it can't find it in the directory
@@ -41,14 +43,31 @@ local function initialize(p)
         p.data.rinka = {}
     end
     local data = p.data.rinka
+    -- If the character data has been initialized
     data.initialized = true
+
+    -- The character ID
     data.character = rocco.id
+
+    -- Hover battery
     data.hoverTimer = 0
+
+    -- If the player is hovering
     data.hovering = false
+
+    -- If the player is dashing
     data.dashing = false
+
+    -- Timer for dash
     data.dashTimer = 0
+
+    -- Direction of the dash
     data.dashDirection = vector(0,0)
+
+    -- If the player has touched the ground
     data.grounded = true
+
+    -- list of NPCs that have been hit by the dash
     data.hitList = {}
 end
 
@@ -154,7 +173,7 @@ rocco.intangibleBlocks = {687, 1283, 1284, 1285, 1286, 1287, 1288, 1289, 1290, 1
 
 -- If rocco's dashes can harm enemies. It can also be the harm type to inflict on them.
 ---@type boolean|integer
-rocco.dashCanHarm = true
+rocco.dashCanHarm = false
 
 -- If rocco's dashes can hit blocks
 ---@type boolean
@@ -162,7 +181,15 @@ rocco.dashCanHit = true
 
 -- If rocco's dashes can destroy applicable blocks
 ---@type boolean
-rocco.dashCanSmash = true
+rocco.dashCanSmash = false
+
+-- If rocco can hurt enemies by jumping
+---@type boolean
+rocco.jumpHarm = false
+
+-- If rocco will still continue to dash even if they've got no more speed
+---@type boolean
+rocco.continuousDash = false
 
 local function playTheSFX(thing)
     if thing then
@@ -179,7 +206,7 @@ function rocco.onTickPlayer(p)
     end
     local data = p.data.rinka
 
-    if p.forcedState == FORCEDSTATE_NONE then
+    if p.forcedState == FORCEDSTATE_NONE and not p:isDead() then
         data.dashTimer = data.dashTimer - 1
         -- Initiating a dash
         if p.mount == 0 and (rocco.groundDash or not p:isOnGround()) and p.keys.altJump == KEYS_PRESSED and data.hoverTimer >= rocco.dashCost and not p.isSpinJumping then
@@ -212,10 +239,13 @@ function rocco.onTickPlayer(p)
 
             data.dashDirection.x = door.x
             data.dashDirection.y = door.y
+
+            p.speedX = data.dashDirection.x*rocco.dashSpeed
+            p.speedY = data.dashDirection.y*rocco.dashSpeed
         end
 
         -- Checking if we're dashing
-        if data.dashTimer <= 0 then
+        if data.dashTimer <= 0 or (math.abs(p.speedX) <= 0.1 and math.abs(p.speedY) <= 0.1 and not rocco.continuousDash) then
             data.dashing = false
         else
             data.dashing = true
@@ -522,6 +552,25 @@ function rocco.onDraw()
     for _,p in ipairs(Player.get()) do
         if p.isValid and p.character == rocco.character then
             rocco.onDrawPlayer(p)
+        end
+    end
+end
+
+-- Executes when the NPC `v` gets harmed by `r` reason. It also gives the eventToken `e` and the culprit `n`
+---@param e EventToken
+---@param v NPC
+---@param r number
+---@param n Player|NPC|nil
+function rocco.onNPCHarm(e,v,r,n)
+    if n and n.data.rinka and n.data.rinka.character == rocco.id and (r == HARM_TYPE_JUMP or r == HARM_TYPE_SPINJUMP) then
+        if rocco.jumpHarm then
+            SFX.play(2).volume = 0.5
+            e.cancelled = true
+        end
+        local data = n.data.rinka
+        if data.dashing and not rocco.continuousDash then
+            data.dashing = false
+            data.dashTimer = 0
         end
     end
 end

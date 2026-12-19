@@ -1,3 +1,4 @@
+---@diagnostic disable: undefined-global
 -- afterimages by enjl
 -- 1.0 from may 2020
 local afterimages = {}
