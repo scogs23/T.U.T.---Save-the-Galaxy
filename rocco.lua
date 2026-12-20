@@ -589,8 +589,8 @@ end
 ---@param r number
 ---@param n Player|NPC|nil
 function rocco.onNPCHarm(e,v,r,n)
-    if n and type(n.data.rinka) == "table" and n.data.rinka.character == rocco.id and (r == HARM_TYPE_JUMP or r == HARM_TYPE_SPINJUMP) then
-        if rocco.jumpHarm then
+    if n and (type(n.data.rinka) == "table") and n.data.rinka.character == rocco.id and (r == HARM_TYPE_JUMP or r == HARM_TYPE_SPINJUMP) then
+        if not rocco.jumpHarm then
             SFX.play(2).volume = 0.5
             e.cancelled = true
         end

@@ -1,5 +1,9 @@
 local reiko = {}
 
+
+local blockutils = require("blocks.blockutils")
+local npcutils = require("npcs.npcutils")
+
 -- Basegame character
 ---@type CharacterType
 reiko.character = CHARACTER_LUIGI
@@ -79,6 +83,20 @@ reiko.swordSpeed = 3
 
 reiko.swordSpeedMax = 6
 
+reiko.swordGFX = loadimg("sword")
+
+reiko.swordFramespeed = 4
+
+reiko.swordFrames = 4
+
+reiko.swordFramestyle = 1
+
+reiko.swordPriority = -35
+
+reiko.swordWidth = 28
+
+reiko.swordHeight = 32
+
 -- Initializes reiko's data
 ---@param p Player
 local function initialize(p)
@@ -117,6 +135,18 @@ local function initialize(p)
     -- Storage for the charge phase
     ---@type integer
     data.storeChargePhase = -1
+
+    -- If you're charging your sword
+    ---@type boolean
+    data.keepMeCoach = false
+
+    -- The current combo from a slash
+    ---@type number
+    data.combo = 0
+
+    -- The table to store what enemies have been slashed by the sword
+    ---@type table
+    data.harmTable = {}
 end
 
 local function playTheSFX(thing)
@@ -130,9 +160,6 @@ function reiko.onStart()
     npcmanager.registerEvent(reiko.swordID,reiko,"onTickEndNPC","onTickEndSword")
     npcmanager.registerEvent(reiko.swordID,reiko,"onDrawNPC","onDrawSword")
 end
-
-
-local blockutils = require("blocks.blockutils")
 
 -- How long it takes a rinka sword to return to its owner
 ---@type integer
@@ -178,6 +205,34 @@ reiko.swordCoins = true
 ---@type boolean
 reiko.swordReturnCollect = false
 
+-- How much time it takes for the sword to slash
+---@type integer
+reiko.slashTime = 20
+
+-- How much time after a slash can it hurt
+---@type integer
+reiko.slashHarmTime = 8
+
+-- Offset of the slash relative to the center of the player
+reiko.slashOffset = vector(23,0)
+
+-- width of the slash
+---@type number
+reiko.slashWidth = 16
+
+-- height of the slash
+---@type number
+reiko.slashHeight = 48
+
+-- Slashes sword!!@!!!!!@
+---@param p Player
+local function slash(p)
+    local data = p.data.rinka
+    data.slashTimer = reiko.slashTime
+    data.charge = 0
+    playTheSFX(reiko.slashSFX)
+end
+
 -- A function that runs for every player that has the reiko character
 ---@param p Player
 function reiko.onTickPlayer(p)
@@ -187,7 +242,7 @@ function reiko.onTickPlayer(p)
     end
     local data = p.data.rinka
 
-    local keepMeCoach = false
+    data.keepMeCoach = false
 
     local chargeSFX = {
         reiko.chargeStartSFX,
@@ -207,11 +262,9 @@ function reiko.onTickPlayer(p)
         end
         -- Swinging a sword
         if data.hasSword and p.mount == 0 then
-            if p.keys.altRun then
-                
-            elseif data.slashTimer <= 0 then
+            if data.slashTimer <= 0 then
                 -- Charging your phone (your 450 C knife)
-                if p.keys.run then
+                if p.keys.altRun then
                     data.charge = data.charge + 1
                     if p.keys.right then
                         p.direction = 1
@@ -227,7 +280,7 @@ function reiko.onTickPlayer(p)
                     else
                         data.chargePhase = 0
                     end
-                    keepMeCoach = true
+                    data.keepMeCoach = true
                     if data.chargePhase ~= data.storeChargePhase or not (data.chargeSound and data.chargeSound.isValid) then
                         if (data.chargeSound and data.chargeSound.isValid) then
                             data.chargeSound:stop()
@@ -249,28 +302,91 @@ function reiko.onTickPlayer(p)
                         sword.speedX = sword.speedX/2
                         sword.speedY = sword.speedY*1.5
                     elseif p.keys.down then
-                        sword.speedY = sword.speedY/4
+                        sword.speedY = sword.speedY/2
+                        sword.speedX = sword.speedX*1.5
                     end
 
                     sword.speedX = sword.speedX+p.speedX
-                    sword.speedY = sword.speedY+p.speedY
+                    sword.speedY = sword.speedY+p.speedY/3
                     data.hasSword = false
                     sword.data.player = p
                     sword.data.rinkaSword = true
                     --sword.data.returnTime = reiko.swordReturnTime*(1+gradient)
                     data.storeChargePhase = 69420
+
+                    sword.x = sword.x+sword.width/2
+                    sword.y = sword.y+sword.height/2
+
+                    sword.width = reiko.swordWidth
+                    sword.height = reiko.swordHeight
+
+                    sword.spawnWidth = sword.width
+                    sword.spawnHeight = sword.height
+
+                    sword.x = sword.x-sword.width/2
+                    sword.y = sword.y-sword.height/2
+                elseif (p.keys.run == KEYS_PRESSED and not p.keys.altRun) or (data.charge > 0 and data.charge < reiko.chargeTime) then
+                    slash(p)
                 end
             else
-                
+                -- Sliced, maybe even diced
+                if data.slashTimer > reiko.slashTime-reiko.slashHarmTime then
+                    p.keys.right = false
+                    p.keys.left = false
+                    local swordX = p.centerX+reiko.slashOffset.x*p.direction
+                    local swordY = p.centerY+reiko.slashOffset.y
+                    -- Gotta harm the baddies!
+                    local width = reiko.slashWidth
+                    local height = reiko.slashHeight
+                    if reiko.swordHarm then
+                        for _,n in NPC.iterateIntersecting(swordX-width/2,swordY-height/2,swordX+width/2,swordY+height/2) do
+                            if n.isValid and not (n.friendly or n.isGenerator or n.isHidden) then
+                                if NPC.config[n.id].isinteractable then
+                                    n:collect(p)
+                                elseif reiko.swordHarm and not data.harmTable[n.idx] then
+                                    data.harmTable[n.idx] = true
+                                    local ht = HARM_TYPE_SWORD
+                                    if type(reiko.swordHarm) == "number" then
+                    ---@diagnostic disable-next-line: cast-local-type
+                                        ht = reiko.swordHarm
+                                    end
+                                    data.combo = n:harm(ht,nil,data.combo)
+                                end
+                            end
+                        end
+                    end
+
+                    if reiko.swordHit or reiko.swordSmash then
+                        for _,b in Block.iterateIntersecting(swordX-width/2,swordY-height/2,swordX+width/2,swordY+height/2) do
+                            if b.isValid and blockutils.hiddenFilter(b) then
+                                local bonfig = Block.config[b.id]
+                                if (reiko.swordSmash and (reiko.swordSmashThrough or not data.returning)) and (bonfig.smashable == 3 or bonfig.smashable == 2) and b.contentID == 0 then
+                                    b:remove(true)
+                                elseif (reiko.swordHit and (reiko.swordHitThrough or not data.returning)) then
+                                    b:hit(false,p)
+                                end
+                            end
+                        end
+                    end
+                end
             end
         end
     else
+        if data.chargeSound and data.chargeSound.isValid then
+            data.chargeSound:stop()
+        end
+        data.chargeSound = nil
+    end
+
+    if data.slashTimer <= 0 then
+        data.combo = 0
+        data.harmTable = {}
     end
 
     data.slashTimer = math.max(data.slashTimer-1,0)
     data.charge = math.clamp(data.charge,0,reiko.chargeMax)
 
-    if keepMeCoach then
+    if data.keepMeCoach then
         data.storeChargePhase = data.chargePhase
     else
         if data.chargeSound and data.chargeSound.isValid then
@@ -312,6 +428,8 @@ function reiko.onTickSword(v)
         data.harmTable = {}
         data.returnTime = data.returnTime or reiko.swordReturnTime
         data.diamonds = {}
+        data.frame = 0
+        data.frametimer = 0
     end
 
     if Defines.levelFreeze then return end
@@ -326,7 +444,7 @@ function reiko.onTickSword(v)
                 elseif (reiko.swordHit and (reiko.swordHitThrough or not data.returning)) then
                     b:hit(false,data.player)
                 elseif not data.returning then
-                    SFX.play(3)
+                    --SFX.play(3)
                 end
                 if ((v.speedY > 0 and v.centerY < b.y) or not (bonfig.semisolid or bonfig.sizable)) and not bonfig.passthrough then
                     data.returning = true
@@ -362,7 +480,7 @@ function reiko.onTickSword(v)
                     end
                     data.combo = n:harm(ht,nil,data.combo)
                 elseif not data.returning then
-                    SFX.play(2)
+                    --SFX.play(2)
                 end
                 if not coined then
                     data.returning = true
@@ -441,8 +559,16 @@ function reiko.onTick()
         Audio.sounds[33].muted = false
     end
     for _,p in ipairs(Player.get()) do
-        if p.isValid and p.character == reiko.character then
-            reiko.onTickPlayer(p)
+        if p.isValid then
+            if p.character == reiko.character then
+                reiko.onTickPlayer(p)
+            elseif type(p.data.rinka) == "table" then
+                local data = p.data.rinka
+                if data.chargeSound and data.chargeSound.isValid then
+                    data.chargeSound:stop()
+                end
+                data.chargeSound = nil
+            end
         end
     end
 
@@ -450,6 +576,8 @@ function reiko.onTick()
         if v.isValid and v.data.rinkaYoink and v.data.rinkaYoink.isValid then
             v.x = v.data.rinkaYoink.centerX-v.width/2
             v.y = v.data.rinkaYoink.centerY-v.height/2
+
+            v.despawnTimer = math.max(v.despawnTimer,v.data.rinkaYoink.despawnTimer)
         end
     end
 end
@@ -470,6 +598,16 @@ function reiko.onTickEndSword(v)
 
     local data = v.data
     local config = NPC.config[v.id]
+
+    data.frametimer = data.frametimer + 1
+    if data.frametimer >= reiko.swordFramespeed then
+        data.frame = data.frame + 1
+        data.frametimer = data.frametimer - reiko.swordFramespeed
+    end
+
+    if data.frame >= reiko.swordFrames then
+        data.frame = data.frame-reiko.swordFrames
+    end
 end
 
 function reiko.onTickEnd()
@@ -480,7 +618,11 @@ function reiko.onTickEnd()
     end
 end
 
+reiko.swordDots = 40
 
+reiko.swordDotFreq = 4
+
+reiko.swordDotRadius = 4
 
 -- A function that runs for every player that has the reiko character
 ---@param p Player
@@ -494,6 +636,201 @@ function reiko.onDrawPlayer(p)
     local data = p.data.rinka
 
     Text.print(data.charge,100,100)
+
+    if Misc.isPaused() then
+        if data.chargeSound and data.chargeSound.isValid then
+            data.chargeSound:stop()
+        end
+        data.chargeSound = nil
+    end
+
+    if data.slashTimer > 0 then
+        Text.print("Insert slash",p.x-camera.x,p.y-(camera.y+40))
+        Text.print("sprites here",p.x-camera.x,p.y-(camera.y+20))
+        local swordX = p.centerX+reiko.slashOffset.x*p.direction
+        local swordY = p.centerY+reiko.slashOffset.y
+
+        
+        local width = reiko.slashWidth
+        local height = reiko.slashHeight
+
+        Graphics.drawBox{
+            priority = reiko.swordPriority,
+            x = swordX,
+            y = swordY,
+            width = width,
+            height = height,
+            color = Color(1,0,0,0.4),
+            centered = true,
+            sceneCoords = true,
+        }
+
+        local sprite = reiko.swordGFX
+
+        if sprite then
+            local frame = 0
+
+            if reiko.swordFramestyle ~= 0 and p.direction > 0 then
+                frame = frame + reiko.swordFrames
+            end
+
+            local frames = reiko.swordFrames*2^reiko.swordFramestyle
+
+            width = sprite.width
+            height = sprite.height/frames
+
+            Graphics.drawBox{
+                texture = sprite,
+                priority = reiko.swordPriority,
+                x = swordX,
+                y = swordY,
+                sceneCoords = true,
+                centered = true,
+                sourceX = 0,
+                sourceY = height*frame,
+                sourceWidth = width,
+                sourceHeight = height,
+                width = width,
+                height = height,
+            }
+        end
+        
+    end
+
+    -- Drawing a prediction map
+    if data.charge <= 0 or not data.keepMeCoach then return end
+
+    local mxdf = reiko.chargeMax-reiko.chargeTime
+    local gradient = (data.charge-reiko.chargeTime)/mxdf
+    local speed = math.lerp(reiko.swordSpeed,reiko.swordSpeedMax,math.clamp(gradient))
+    local speedX = speed*p.direction
+    local speedY = -speed
+
+    if p.keys.up then
+        speedX = speedX/2
+        speedY = speedY*1.5
+    elseif p.keys.down then
+        speedY = speedY/2
+        speedX = speedX*1.5
+    end
+
+    speedX = speedX+p.speedX
+    speedY = speedY+p.speedY/3
+    local color = Color.red
+
+    if gradient >= 1 then
+        color = Color.yellow
+    elseif gradient > 0 then
+        color = Color.orange
+    end
+
+    local sWidth = reiko.swordWidth
+    local sHeight = reiko.swordHeight
+
+    local dodip = p.center
+
+    -- Look at me draw the predictable curve
+    for i = 1, reiko.swordDots*reiko.swordDotFreq do
+
+        local spedY = speedY
+
+        local x = p.centerX
+        local y = p.centerY
+
+        for j = 1, i do
+            spedY = spedY + reiko.swordGrav
+            x = x + speedX
+            y = y + spedY
+        end
+
+        local breakTime = false
+
+        local golor = Color(color.r,color.g,color.b,color.a*math.clamp(1-i/(reiko.swordDots*reiko.swordDotFreq))*math.clamp(data.charge/reiko.chargeTime))
+
+        --if (spedY > 0) then
+        --    golor = Color.cyan
+        --end
+
+        if reiko.swordHarm and (reiko.swordHarmThrough or not data.returning) then
+            for _,n in NPC.iterateIntersecting(x-sWidth/2,y-sHeight/2,x+sWidth/2,y+sHeight/2) do
+                if n.isValid and not (n.friendly or n.isGenerator or n.isHidden) then
+                    local coined = false
+                    if NPC.config[n.id].isinteractable and not NPC.config[n.id].iscollectablegoal then
+                        if n.data.rinkaYoink or ((reiko.swordGrab or reiko.swordCoins) and NPC.config[n.id].iscoin and reiko.swordCoins) then
+                            coined = true
+                        end
+                    end
+                    if not coined then
+                        breakTime = true
+                        break
+                    end
+                end
+            end
+        end
+
+        if (reiko.swordHit or reiko.swordSmash) and not breakTime then
+            for _,b in Block.iterateIntersecting(x-sWidth/2,y-sHeight/2,x+sWidth/2,y+sHeight/2) do
+                if b.isValid and blockutils.hiddenFilter(b) then
+                    local bonfig = Block.config[b.id]
+                    --if golor == Color.cyan then
+                    --    if (y < b.y) then
+                    --        golor = Color.blue
+                    --    end
+                    --elseif (y < b.y) then
+                    --    golor = Color.green
+                    --end
+                    if (((spedY > 0) and (y < b.y)) or not (bonfig.semisolid or bonfig.sizable)) and not bonfig.passthrough then
+                        breakTime = true
+                        break
+                    end
+                end
+            end
+        end
+
+        if dodip then
+            --if breakTime then
+            --    golor.a = golor.a/2
+            --end
+            Graphics.drawLine{
+                start = vector(x,y),
+                stop = dodip,
+                color = golor,
+                priority = reiko.swordPriority,
+                sceneCoords = true,
+            }
+        end
+
+        if breakTime then
+            golor.a = color.a
+            for j = -1,1,2 do
+                Graphics.drawBox{
+                    x = x,
+                    y = y,
+                    sceneCoords = true,
+                    centered = true,
+                    width = reiko.swordDotRadius*0.75,
+                    height = reiko.swordDotRadius*3,
+                    color = golor,
+                    priority = reiko.swordPriority,
+                    rotation = 45*j,
+                }
+            end
+            break
+        end
+
+        if i % reiko.swordDotFreq == 0 then
+            Graphics.drawCircle{
+                x = x,
+                y = y,
+                sceneCoords = true,
+                radius = reiko.swordDotRadius,
+                color = golor,
+                priority = reiko.swordPriority,
+            }
+        end
+
+        dodip = vector(x,y)
+    end
 end
 
 ---@param v NPC
@@ -502,6 +839,39 @@ function reiko.onDrawSword(v)
 
     local data = v.data
     local config = NPC.config[v.id]
+    local sprite = reiko.swordGFX
+
+    if not sprite then return end
+
+    npcutils.hideNPC(v)
+
+    local frame = data.frame
+
+	if reiko.swordFramestyle ~= 0 and v.direction > 0 then
+		frame = frame + reiko.swordFrames
+	end
+	if reiko.swordFramestyle == 2 and v.heldIndex ~= 0 then
+		frame = frame + reiko.swordFrames*2
+	end
+    local frames = reiko.swordFrames*2^reiko.swordFramestyle
+
+    local width = sprite.width
+    local height = sprite.height/frames
+
+    Graphics.drawBox{
+        texture = sprite,
+        priority = reiko.swordPriority,
+        x = v.centerX,
+        y = v.centerY,
+        sceneCoords = true,
+        centered = true,
+        sourceX = 0,
+        sourceY = height*frame,
+        sourceWidth = width,
+        sourceHeight = height,
+        width = width,
+        height = height,
+    }
 end
 
 function reiko.onDraw()
