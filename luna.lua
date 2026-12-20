@@ -1,3 +1,11 @@
+-- Hi - MarioXHK
+local rocco = require("rocco")
+rocco.character = CHARACTER_PEACH
+local reiko = require("reiko")
+reiko.character = CHARACTER_LUIGI
+local ringo = require("ringo")
+ringo.character = CHARACTER_MARIO
+
 function onStart()
     Graphics.setMainFramebufferSize(960,540)
     camera.width, camera.height = Graphics.getMainFramebufferSize()
