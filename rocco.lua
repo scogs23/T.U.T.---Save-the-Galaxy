@@ -222,6 +222,8 @@ function rocco.onTickPlayer(p)
     end
     local data = p.data.rinka
 
+    p.isSpinJumping = false
+
     if p.forcedState == FORCEDSTATE_NONE and not p:isDead() then
         -- NO SPINJUMPING ON MY WATCH!
         if p.character ~= CHARACTER_PEACH and p.character ~= CHARACTER_LINK and p.mount == 0 and p.keys.altJump == KEYS_PRESSED and p:isOnGround() and not (p:isUnderwater() or p:isClimbing()) then
@@ -292,10 +294,10 @@ function rocco.onTickPlayer(p)
             p:mem(0x120,FIELD_BOOL,false)
 
             if rocco.dashCanHarm then
-                local carm = tonumber(rocco.dashCanHarm) or HARM_TYPE_EXT_FIRE
-                for _,v in NPC.iterate() do
+                local carm = tonumber(rocco.dashCanHarm) or HARM_TYPE_NPC
+                for _,v in NPC.iterateIntersecting(p.x+p.speedX,p.y+p.speedY,p.right+p.speedX,p.bottom+p.speedY) do
                     if v.isValid and not (v.isHidden or v.friendly or v.isGenerator) then
-                        if (not data.hitList[v.idx]) and Colliders.speedCollide(v,p) then
+                        if (not data.hitList[v.idx]) and not NPC.config[v.id].isinteractable then
                             data.combo = v:harm(carm,nil,data.combo)
                             data.hitList[v.idx] = true
                         end
@@ -307,21 +309,19 @@ function rocco.onTickPlayer(p)
                 local canTechnicallyHit = table.map(rocco.intangibleBlocks)
                 local bouncedX = (p.speedX == 0)
                 local bouncedY = (p.speedY == 0)
-                for _,b in Block.iterate() do
+                for _,b in Block.iterateIntersecting(p.x+p.speedX,p.y+p.speedY,p.right+p.speedX,p.bottom+p.speedY) do
                     if b.isValid and not (b.isHidden or b.invisible or b:mem(0x5A,FIELD_BOOL) or Block.SIZEABLE_MAP[b.id]) then
-                        if Colliders.speedCollide(b,p) then
-                            local config = Block.config[b.id]
-                            if rocco.dashCanSmash and (config.smashable == 3 or config.smashable == 2) and b.contentID == 0 then
-                                b:remove(true)
-                            else
-                                b:hit(false,p)
-                            end
+                        local config = Block.config[b.id]
+                        if rocco.dashCanSmash and (config.smashable == 3 or config.smashable == 2) and b.contentID == 0 then
+                            b:remove(true)
+                        else
+                            b:hit(false,p)
+                        end
 
-                            if not (canTechnicallyHit[b.id] or (config.smashable == 3 and rocco.dashCanSmash)) then
-                                SFX.play(3)
-                                if rocco.bounceBack or (bouncedX and bouncedY) then
-                                    break
-                                end
+                        if not (canTechnicallyHit[b.id] or (config.smashable == 3 and rocco.dashCanSmash)) then
+                            SFX.play(3)
+                            if rocco.bounceBack or (bouncedX and bouncedY) then
+                                break
                             end
                         end
                     end

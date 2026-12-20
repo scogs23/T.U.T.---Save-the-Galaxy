@@ -292,7 +292,7 @@ function reiko.onTickPlayer(p)
                     -- Max difference from min
                     local mxdf = reiko.chargeMax-reiko.chargeTime
                     local gradient = (data.charge-reiko.chargeTime)/mxdf
-                    local sword = NPC.spawn(reiko.swordID,p.centerX,p.centerY,p.section,false,true)
+                    local sword = NPC.spawn(reiko.swordID,p.centerX,p.y,p.section,false,true)
                     sword.direction = p.direction
                     local speed = math.lerp(reiko.swordSpeed,reiko.swordSpeedMax,math.clamp(gradient))
                     sword.speedX = speed*p.direction
@@ -458,18 +458,16 @@ function reiko.onTickSword(v)
         for _,n in NPC.iterateIntersecting(v.x,v.y,v.right,v.bottom) do
             if n ~= v and n.isValid and not (n.friendly or n.isGenerator or n.isHidden) then
                 local coined = false
-                if NPC.config[n.id].isinteractable and (reiko.swordReturnCollect or not data.returning) and not NPC.config[n.id].iscollectablegoal then
-                    if n.data.rinkaYoink then
-                        coined = true
-                    else
-                        if (reiko.swordGrab or reiko.swordCoins) then
-                            data.diamonds[#data.diamonds+1] = n
-                            if NPC.config[n.id].iscoin and reiko.swordCoins then
-                                coined = true
-                            end
-                            n.data.rinkaYoink = v
-                            SFX.play(73)
+                if n.data.rinkaYoink then
+                    coined = true
+                elseif NPC.config[n.id].isinteractable and (reiko.swordReturnCollect or not data.returning) and not NPC.config[n.id].iscollectablegoal then
+                    if (reiko.swordGrab or reiko.swordCoins) then
+                        data.diamonds[#data.diamonds+1] = n
+                        if NPC.config[n.id].iscoin and reiko.swordCoins then
+                            coined = true
                         end
+                        n.data.rinkaYoink = v
+                        SFX.play(73)
                     end
                 elseif reiko.swordHarm and not data.harmTable[n.idx] then
                     data.harmTable[n.idx] = true
@@ -635,7 +633,7 @@ function reiko.onDrawPlayer(p)
     end
     local data = p.data.rinka
 
-    Text.print(data.charge,100,100)
+    --Text.print(data.charge,100,100)
 
     if Misc.isPaused() then
         if data.chargeSound and data.chargeSound.isValid then
@@ -727,7 +725,7 @@ function reiko.onDrawPlayer(p)
     local sWidth = reiko.swordWidth
     local sHeight = reiko.swordHeight
 
-    local dodip = p.center
+    local dodip = vector(p.centerX,p.y)
 
     -- Look at me draw the predictable curve
     for i = 1, reiko.swordDots*reiko.swordDotFreq do
@@ -735,7 +733,7 @@ function reiko.onDrawPlayer(p)
         local spedY = speedY
 
         local x = p.centerX
-        local y = p.centerY
+        local y = p.y
 
         for j = 1, i do
             spedY = spedY + reiko.swordGrav
