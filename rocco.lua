@@ -1,9 +1,11 @@
 local rocco = {}
 
 -- Basegame character
+---@type CharacterType
 rocco.character = CHARACTER_PEACH
 
 -- Identification for the character data and path of the assets
+---@type string
 rocco.id = "rocco"
 
 local afterimages
@@ -34,6 +36,18 @@ local function loadimg(str)
         end
     end
     return
+end
+
+local function openPossibleSound(thing)
+    if not thing then return end
+	thing = tostring(thing)
+	local trylist = {rocco.id.."/"..thing,"sfx/"..thing,"resources/"..thing,thing}
+    for _,t in ipairs(trylist) do
+        local try = Misc.resolveSoundFile(t)
+        if try then
+            return SFX.open(try)
+        end
+    end
 end
 
 -- Initializes rocco's data
@@ -84,19 +98,19 @@ rocco.hoverWave = 1
 rocco.hoverFreq = 8
 
 -- SFX that plays when the hover's just abouta hover
----@type string|integer?
+---@type string|integer|Mix_Chunk?
 rocco.hoverPlaySFX = 41
 
 -- SFX that plays when the hover's stopped prematurely
----@type string|integer?
-rocco.hoverPauseSFX = Misc.resolveSoundFile("nitro-bounce-1.ogg")
+---@type string|integer|Mix_Chunk?
+rocco.hoverPauseSFX = openPossibleSound("nitro-bounce-1.ogg")
 
 -- SFX that plays when the hover's lost all its hove
----@type string|integer?
-rocco.hoverStopSFX = Misc.resolveSoundFile("nitro-bounce-3.ogg")
+---@type string|integer|Mix_Chunk?
+rocco.hoverStopSFX = openPossibleSound("nitro-bounce-3.ogg")
 
 -- SFX that plays when you dash
----@type string|integer?
+---@type string|integer|Mix_Chunk?
 rocco.dashSFX = 33
 
 -- Jetpack Icon
@@ -197,6 +211,8 @@ local function playTheSFX(thing)
     end
 end
 
+local muteSpinJump = false
+
 -- A function that runs for every player that has the rocco character
 ---@param p Player
 function rocco.onTickPlayer(p)
@@ -207,6 +223,14 @@ function rocco.onTickPlayer(p)
     local data = p.data.rinka
 
     if p.forcedState == FORCEDSTATE_NONE and not p:isDead() then
+        -- NO SPINJUMPING ON MY WATCH!
+        if p.character ~= CHARACTER_PEACH and p.character ~= CHARACTER_LINK and p.mount == 0 and p.keys.altJump == KEYS_PRESSED and p:isOnGround() and not (p:isUnderwater() or p:isClimbing()) then
+            Audio.sounds[33].muted = true
+            muteSpinJump = true
+            SFX.play(1)
+            p:mem(0x11C, FIELD_WORD, defines.jumpheight)
+        end
+
         data.dashTimer = data.dashTimer - 1
         -- Initiating a dash
         if p.mount == 0 and (rocco.groundDash or not p:isOnGround()) and p.keys.altJump == KEYS_PRESSED and data.hoverTimer >= rocco.dashCost and not p.isSpinJumping then
@@ -355,7 +379,7 @@ function rocco.onTickPlayer(p)
     data.hoverTimer = math.max(data.hoverTimer,0)
     data.dashTimer = math.max(data.dashTimer,0)
 
-    if rocco.character == CHARACTER_PEACH then
+    if p.character == CHARACTER_PEACH then
         -- Full control over the hover = disabling the basegame hover
         p:mem(0x1A,FIELD_BOOL,false)
         -- Setting the basegame memory offset just cause we can :3
@@ -368,6 +392,9 @@ function rocco.onTickPlayer(p)
 end
 
 function rocco.onTick()
+    if muteSpinJump then
+        Audio.sounds[33].muted = false
+    end
     for _,p in ipairs(Player.get()) do
         if p.isValid and p.character == rocco.character then
             rocco.onTickPlayer(p)
@@ -562,7 +589,7 @@ end
 ---@param r number
 ---@param n Player|NPC|nil
 function rocco.onNPCHarm(e,v,r,n)
-    if n and n.data.rinka and n.data.rinka.character == rocco.id and (r == HARM_TYPE_JUMP or r == HARM_TYPE_SPINJUMP) then
+    if n and type(n.data.rinka) == "table" and n.data.rinka.character == rocco.id and (r == HARM_TYPE_JUMP or r == HARM_TYPE_SPINJUMP) then
         if rocco.jumpHarm then
             SFX.play(2).volume = 0.5
             e.cancelled = true

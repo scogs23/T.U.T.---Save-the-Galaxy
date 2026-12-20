@@ -2,8 +2,10 @@ local playerManager = require("playerManager")
 
 local rocco = require("rocco")
 rocco.character = CHARACTER_PEACH
--- Not sure if this is necessary
---playerManager.overrideCharacterLib(rocco.character,rocco)
+local reiko = require("reiko")
+reiko.character = CHARACTER_LUIGI
+--local ringo = require("reiko")
+--ringo.character = CHARACTER_MARIO
 
 function onStart()
     Graphics.setMainFramebufferSize(800,600)

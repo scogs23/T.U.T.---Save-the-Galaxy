@@ -1,0 +1,515 @@
+local reiko = {}
+
+-- Basegame character
+---@type CharacterType
+reiko.character = CHARACTER_LUIGI
+
+-- Identification for the character data and path of the assets
+---@type string
+reiko.id = "reiko"
+
+local afterimages
+
+local muteSpinJump = false
+
+local easing = require("ext.easing")
+
+pcall(function ()
+	afterimages = require("afterimages")
+end)
+
+local npcmanager = require("npcmanager")
+
+function reiko.onInitAPI()
+    registerEvent(reiko,"onStart")
+
+    registerEvent(reiko,"onTick")
+    registerEvent(reiko,"onTickEnd")
+    registerEvent(reiko,"onDraw")
+
+    registerEvent(reiko,"onPostNPCKill")
+end
+
+--Loads an img from the reiko.id directory. Will also attempt to load from a regular place if it can't find it in the directory
+---@param str string
+---@return LuaImageResource?
+local function loadimg(str)
+    if not str then return end
+    str = tostring(str)
+    local trylist = {reiko.id.."/"..str..".png",reiko.id.."/"..str,str..".png",str}
+    for _,t in ipairs(trylist) do
+        local try = Misc.resolveGraphicsFile(t)
+        if try then
+            return Graphics.loadImage(try)
+        end
+    end
+    return
+end
+
+local function openPossibleSound(thing)
+    if not thing then return end
+	thing = tostring(thing)
+	local trylist = {reiko.id.."/"..thing,"sfx/"..thing,"resources/"..thing,thing}
+    for _,t in ipairs(trylist) do
+        local try = Misc.resolveSoundFile(t)
+        if try then
+            return SFX.open(try)
+        end
+    end
+end
+
+reiko.chargeTime = lunatime.toTicks(1.047--[[math.sqrt(2)+1/math.pi]])
+
+-- Max
+reiko.chargeMax = 160
+
+reiko.chargeStartSFX = openPossibleSound("charge1")
+reiko.chargedSFX = openPossibleSound("charge2")
+reiko.chargeMaxSFX = openPossibleSound("charge3")
+
+reiko.throwSFX = 25
+
+reiko.slashSFX = 77
+
+-- NPC ID of the sword
+---@type integer
+reiko.swordID = 171
+
+reiko.swordSpeed = 3
+
+reiko.swordSpeedMax = 6
+
+-- Initializes reiko's data
+---@param p Player
+local function initialize(p)
+    if type(p.data.rinka) ~= "table" then
+        p.data.rinka = {}
+    end
+    local data = p.data.rinka
+    -- If the character data has been initialized
+    ---@type boolean
+    data.initialized = true
+
+    -- The character ID
+    ---@type string
+    data.character = reiko.id
+
+    -- The thing that governs the sword swing charge
+    ---@type SoundEffect?
+    data.chargeSound = nil
+
+    -- How much charge is in the sword
+    ---@type integer
+    data.charge = 0
+
+    -- the charge phase
+    ---@type integer
+    data.chargePhase = -1
+
+    -- If you have your sword
+    ---@type boolean
+    data.hasSword = true
+
+    -- Slash timer for slashing
+    ---@type integer
+    data.slashTimer = 0
+
+    -- Storage for the charge phase
+    ---@type integer
+    data.storeChargePhase = -1
+end
+
+local function playTheSFX(thing)
+    if thing then
+        return SFX.play(thing)
+    end
+end
+
+function reiko.onStart()
+    npcmanager.registerEvent(reiko.swordID,reiko,"onTickNPC","onTickSword")
+    npcmanager.registerEvent(reiko.swordID,reiko,"onTickEndNPC","onTickEndSword")
+    npcmanager.registerEvent(reiko.swordID,reiko,"onDrawNPC","onDrawSword")
+end
+
+
+local blockutils = require("blocks.blockutils")
+
+-- How long it takes a rinka sword to return to its owner
+---@type integer
+reiko.swordReturnTime = 32
+
+-- Sword gravity
+---@type number
+reiko.swordGrav = 0.2
+
+-- If the sword can smash blocks
+---@type boolean
+reiko.swordSmash = true
+
+-- If the sword can hit blocks
+---@type boolean
+reiko.swordHit = true
+
+-- If the sword can smash blocks even when returning back to its player
+---@type boolean
+reiko.swordSmashThrough = false
+
+-- If the sword can hit blocks even when returning back to its player
+---@type boolean
+reiko.swordHitThrough = false
+
+-- If the sword can harm NPCs, can be the harm type
+---@type boolean|integer
+reiko.swordHarm = HARM_TYPE_SWORD
+
+-- If the sword can hit NPCs even when returning back to its player
+---@type boolean
+reiko.swordHarmThrough = true
+
+-- If the sword can grab and collect things
+---@type boolean
+reiko.swordGrab = true
+
+-- If the sword can grab and collect coins
+---@type boolean
+reiko.swordCoins = true
+
+-- If the sword on returning should collect anything it can if `swordGrab` or `swordCoins` are enabled
+---@type boolean
+reiko.swordReturnCollect = false
+
+-- A function that runs for every player that has the reiko character
+---@param p Player
+function reiko.onTickPlayer(p)
+    -- Initialize data if we need to
+    if type(p.data.rinka) ~= "table" or p.data.rinka.character ~= reiko.id then
+        initialize(p)
+    end
+    local data = p.data.rinka
+
+    local keepMeCoach = false
+
+    local chargeSFX = {
+        reiko.chargeStartSFX,
+        reiko.chargedSFX,
+        reiko.chargeMaxSFX,
+    }
+    
+    p.isSpinJumping = false
+
+    if p.forcedState == FORCEDSTATE_NONE and not p:isDead() then
+        -- NO SPINJUMPING ON MY WATCH!
+        if p.character ~= CHARACTER_PEACH and p.character ~= CHARACTER_LINK and p.mount == 0 and p.keys.altJump == KEYS_PRESSED and p:isOnGround() and not (p:isUnderwater() or p:isClimbing()) then
+            Audio.sounds[33].muted = true
+            muteSpinJump = true
+            SFX.play(1)
+            p:mem(0x11C, FIELD_WORD, defines.jumpheight)
+        end
+        -- Swinging a sword
+        if data.hasSword and p.mount == 0 then
+            if p.keys.altRun then
+                
+            elseif data.slashTimer <= 0 then
+                -- Charging your phone (your 450 C knife)
+                if p.keys.run then
+                    data.charge = data.charge + 1
+                    if p.keys.right then
+                        p.direction = 1
+                    elseif p.keys.left then
+                        p.direction = -1
+                    end
+                    p.keys.right = false
+                    p.keys.left = false
+                    if data.charge >= reiko.chargeMax then
+                        data.chargePhase = 2
+                    elseif data.charge >= reiko.chargeTime then
+                        data.chargePhase = 1
+                    else
+                        data.chargePhase = 0
+                    end
+                    keepMeCoach = true
+                    if data.chargePhase ~= data.storeChargePhase or not (data.chargeSound and data.chargeSound.isValid) then
+                        if (data.chargeSound and data.chargeSound.isValid) then
+                            data.chargeSound:stop()
+                        end
+                        data.chargeSound = SFX.play(chargeSFX[data.chargePhase+1],1,0)
+                    end
+                elseif data.charge >= reiko.chargeTime then
+                    playTheSFX(reiko.throwSFX)
+                    -- Max difference from min
+                    local mxdf = reiko.chargeMax-reiko.chargeTime
+                    local gradient = (data.charge-reiko.chargeTime)/mxdf
+                    local sword = NPC.spawn(reiko.swordID,p.centerX,p.centerY,p.section,false,true)
+                    sword.direction = p.direction
+                    local speed = math.lerp(reiko.swordSpeed,reiko.swordSpeedMax,math.clamp(gradient))
+                    sword.speedX = speed*p.direction
+                    sword.speedY = -speed
+
+                    if p.keys.up then
+                        sword.speedX = sword.speedX/2
+                        sword.speedY = sword.speedY*1.5
+                    elseif p.keys.down then
+                        sword.speedY = sword.speedY/4
+                    end
+
+                    sword.speedX = sword.speedX+p.speedX
+                    sword.speedY = sword.speedY+p.speedY
+                    data.hasSword = false
+                    sword.data.player = p
+                    sword.data.rinkaSword = true
+                    --sword.data.returnTime = reiko.swordReturnTime*(1+gradient)
+                    data.storeChargePhase = 69420
+                end
+            else
+                
+            end
+        end
+    else
+    end
+
+    data.slashTimer = math.max(data.slashTimer-1,0)
+    data.charge = math.clamp(data.charge,0,reiko.chargeMax)
+
+    if keepMeCoach then
+        data.storeChargePhase = data.chargePhase
+    else
+        if data.chargeSound and data.chargeSound.isValid then
+            data.chargeSound:stop()
+        end
+        data.chargeSound = nil
+        data.charge = 0
+        data.chargePhase = -1
+    end
+
+    if p.character == CHARACTER_PEACH then
+        -- disabling the basegame hover because that's not what we're here to do
+        p:mem(0x1A,FIELD_BOOL,false)
+        p:mem(0x1C,FIELD_WORD,0)
+    end
+end
+
+-- Runs for le sword NPC on every tick
+---@param v NPC
+function reiko.onTickSword(v)
+    if not v.data.rinkaSword then return end
+
+    local data = v.data
+    local config = NPC.config[v.id]
+    
+    if data.player then
+        v.despawnTimer = math.max(v.despawnTimer)
+    end
+
+    -- Forget everything, you're not what you think you are
+    v.noblockcollision = true
+    v.friendly = true
+
+    if not data.initialized then
+        data.initialized = true
+        data.returning = false
+        data.returnTimer = 0
+        data.combo = 0
+        data.harmTable = {}
+        data.returnTime = data.returnTime or reiko.swordReturnTime
+        data.diamonds = {}
+    end
+
+    if Defines.levelFreeze then return end
+
+    if (reiko.swordHit or reiko.swordSmash) and (reiko.swordHitThrough or reiko.swordSmashThrough or not data.returning) then
+        local swordHit = reiko.swordHit or reiko.swordHitThrough
+        for _,b in Block.iterateIntersecting(v.x,v.y,v.right,v.bottom) do
+            if b.isValid and blockutils.hiddenFilter(b) then
+                local bonfig = Block.config[b.id]
+                if (reiko.swordSmash and (reiko.swordSmashThrough or not data.returning)) and (bonfig.smashable == 3 or bonfig.smashable == 2) and b.contentID == 0 then
+                    b:remove(true)
+                elseif (reiko.swordHit and (reiko.swordHitThrough or not data.returning)) then
+                    b:hit(false,data.player)
+                elseif not data.returning then
+                    SFX.play(3)
+                end
+                if ((v.speedY > 0 and v.centerY < b.y) or not (bonfig.semisolid or bonfig.sizable)) and not bonfig.passthrough then
+                    data.returning = true
+                    break
+                end
+            end
+        end
+    end
+
+    if reiko.swordHarm and (reiko.swordHarmThrough or not data.returning) then
+        for _,n in NPC.iterateIntersecting(v.x,v.y,v.right,v.bottom) do
+            if n ~= v and n.isValid and not (n.friendly or n.isGenerator or n.isHidden) then
+                local coined = false
+                if NPC.config[n.id].isinteractable and (reiko.swordReturnCollect or not data.returning) and not NPC.config[n.id].iscollectablegoal then
+                    if n.data.rinkaYoink then
+                        coined = true
+                    else
+                        if (reiko.swordGrab or reiko.swordCoins) then
+                            data.diamonds[#data.diamonds+1] = n
+                            if NPC.config[n.id].iscoin and reiko.swordCoins then
+                                coined = true
+                            end
+                            n.data.rinkaYoink = v
+                            SFX.play(73)
+                        end
+                    end
+                elseif reiko.swordHarm and not data.harmTable[n.idx] then
+                    data.harmTable[n.idx] = true
+                    local ht = HARM_TYPE_SWORD
+                    if type(reiko.swordHarm) == "number" then
+    ---@diagnostic disable-next-line: cast-local-type
+                        ht = reiko.swordHarm
+                    end
+                    data.combo = n:harm(ht,nil,data.combo)
+                elseif not data.returning then
+                    SFX.play(2)
+                end
+                if not coined then
+                    data.returning = true
+                    break
+                end
+            end
+        end
+    end
+    
+    -- GET BACK IN THE BOUNDS!!!!
+    if v.y >= v.sectionObj.boundary.bottom then
+        data.returning = true
+    end
+
+    if data.returning then
+        v.speedX = 0
+        v.speedY = 0
+        data.returnTimer = data.returnTimer + 1
+        if data.player and data.player.isValid and not data.player:isDead() then
+            if not data.startPos then
+                data.startPos = vector(v.x,v.y)
+            end
+            local stopPos = vector(data.player.centerX-v.width/2,data.player.centerY-v.height/2)
+
+            local graduation = easing.inOutQuad(data.returnTimer,0,1,data.returnTime)
+
+            local midPos = math.lerp(data.startPos,stopPos,graduation)
+
+            v.x = midPos.x
+            v.y = midPos.y
+
+            -- Give back le sword
+            if data.returnTimer >= data.returnTime or Colliders.collide(v,data.player) then
+                SFX.play(73)
+                v:kill(HARM_TYPE_VANISH)
+            end
+        else
+            v:kill(HARM_TYPE_NPC)
+        end
+    else
+        v.speedY = v.speedY+reiko.swordGrav
+    end
+
+
+
+    -- Screw gravity!
+    if not config.nogravity then
+        v.speedY = v.speedY-defines.npc_grav
+    end
+end
+
+-- Executes when the NPC `v` gets killed by `r` reason without being cancelled.
+---@param v NPC
+---@param r number
+function reiko.onPostNPCKill(v,r)
+    if not (v.id == reiko.swordID and v.data.rinkaSword) then return end
+    local data = v.data
+    if data.player then
+        for _,d in ipairs(data.diamonds) do
+            if d.isValid then
+                d:collect(data.player)
+            end
+        end
+        data.player.data.rinka.hasSword = true
+    else
+        for _,d in ipairs(data.diamonds) do
+            if d.isValid then
+                d.data.rinkaYoink = nil
+            end
+        end
+    end
+end
+
+function reiko.onTick()
+    if muteSpinJump then
+        Audio.sounds[33].muted = false
+    end
+    for _,p in ipairs(Player.get()) do
+        if p.isValid and p.character == reiko.character then
+            reiko.onTickPlayer(p)
+        end
+    end
+
+    for _,v in NPC.iterate() do
+        if v.isValid and v.data.rinkaYoink and v.data.rinkaYoink.isValid then
+            v.x = v.data.rinkaYoink.centerX-v.width/2
+            v.y = v.data.rinkaYoink.centerY-v.height/2
+        end
+    end
+end
+
+-- A function that runs for every player that has the reiko character
+---@param p Player
+function reiko.onTickEndPlayer(p)
+    -- Initialize data if we have to
+    if type(p.data.rinka) ~= "table" or p.data.rinka.character ~= reiko.id then
+        initialize(p)
+    end
+    local data = p.data.rinka
+end
+
+---@param v NPC
+function reiko.onTickEndSword(v)
+    if not (v.data.rinkaSword and v.data.initialized) then return end
+
+    local data = v.data
+    local config = NPC.config[v.id]
+end
+
+function reiko.onTickEnd()
+    for _,p in ipairs(Player.get()) do
+        if p.isValid and p.character == reiko.character then
+            reiko.onTickEndPlayer(p)
+        end
+    end
+end
+
+
+
+-- A function that runs for every player that has the reiko character
+---@param p Player
+function reiko.onDrawPlayer(p)
+    if p:isDead() then return end
+
+    -- Initialize data if we want to
+    if type(p.data.rinka) ~= "table" or p.data.rinka.character ~= reiko.id then
+        initialize(p)
+    end
+    local data = p.data.rinka
+
+    Text.print(data.charge,100,100)
+end
+
+---@param v NPC
+function reiko.onDrawSword(v)
+    if v.isHidden or v.despawnTimer <= 0 or not (v.data.rinkaSword and v.data.initialized) then return end
+
+    local data = v.data
+    local config = NPC.config[v.id]
+end
+
+function reiko.onDraw()
+    for _,p in ipairs(Player.get()) do
+        if p.isValid and p.character == reiko.character then
+            reiko.onDrawPlayer(p)
+        end
+    end
+end
+
+return reiko
