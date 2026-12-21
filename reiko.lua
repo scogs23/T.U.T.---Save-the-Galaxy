@@ -62,40 +62,87 @@ local function openPossibleSound(thing)
     end
 end
 
-reiko.chargeTime = lunatime.toTicks(1.047--[[math.sqrt(2)+1/math.pi]])
+reiko.chargeTime = 50
 
--- Max
-reiko.chargeMax = 160
+-- Charge time required for maximum speed
+---@type integer
+reiko.chargeMax = 100
 
+-- SFX that plays when you start charging
+---@type string|integer|Mix_Chunk?
 reiko.chargeStartSFX = openPossibleSound("charge1")
+
+-- SFX that plays when you charge enough to throw
+---@type string|integer|Mix_Chunk?
 reiko.chargedSFX = openPossibleSound("charge2")
+
+-- SFX that plays when you're at maximum charge
+---@type string|integer|Mix_Chunk?
 reiko.chargeMaxSFX = openPossibleSound("charge3")
 
+-- SFX that plays when you yeet the sword
+---@type string|integer|Mix_Chunk?
 reiko.throwSFX = 25
 
+-- SFX that plays when you slice
+---@type string|integer|Mix_Chunk?
 reiko.slashSFX = 77
 
 -- NPC ID of the sword
 ---@type integer
 reiko.swordID = 171
 
+-- The sword's speed when it's first charged
+---@type number
 reiko.swordSpeed = 3
 
+-- The sword's speed when it's charged at its maximum
+---@type number
 reiko.swordSpeedMax = 6
 
+-- GFX of the thrown sword
+---@type LuaImageResource?
 reiko.swordGFX = loadimg("sword")
 
+-- Framespeed of the thrown sword
+---@type integer
 reiko.swordFramespeed = 4
 
+-- Franes of the thrown sword
+---@type integer
 reiko.swordFrames = 4
 
+-- Framestyle of the thrown sword
+---@type integer
 reiko.swordFramestyle = 1
 
+-- Priority of the thrown sword
+---@type number
 reiko.swordPriority = -35
 
+-- The thrown sword hitbox width
+---@type number
 reiko.swordWidth = 28
 
+-- The throwing sword hitbox height
+---@type number
 reiko.swordHeight = 32
+
+-- If reiko is allowed to move while charging her sword
+---@type boolean
+reiko.moveWhileCharging = true
+
+-- If reiko is allowed to move while slashing her sword
+---@type boolean
+reiko.moveWhileSlashing = true
+
+-- The sword's inherited speedX multiplier
+---@type number
+reiko.swordSpeedXMultiplier = 0.75
+
+-- The sword's inherited speedY multiplier
+---@type number
+reiko.swordSpeedYMultiplier = 0.3
 
 -- Initializes reiko's data
 ---@param p Player
@@ -147,6 +194,10 @@ local function initialize(p)
     -- The table to store what enemies have been slashed by the sword
     ---@type table
     data.harmTable = {}
+
+    -- Direction of the slash VERTICALLY
+    ---@type DirectionType
+    data.slashDirection = 0
 end
 
 local function playTheSFX(thing)
@@ -218,19 +269,32 @@ reiko.slashOffset = vector(23,0)
 
 -- width of the slash
 ---@type number
-reiko.slashWidth = 16
+reiko.slashWidth = 32
 
 -- height of the slash
 ---@type number
 reiko.slashHeight = 48
 
+-- If you can slash vertically
+---@type boolean
+reiko.verticalSlash = true
+
 -- Slashes sword!!@!!!!!@
 ---@param p Player
 local function slash(p)
+    playTheSFX(reiko.slashSFX)
     local data = p.data.rinka
     data.slashTimer = reiko.slashTime
     data.charge = 0
-    playTheSFX(reiko.slashSFX)
+    data.slashDirection = 0
+
+    if reiko.verticalSlash then
+        if p.keys.up then
+            data.slashDirection = -1
+        elseif p.keys.down and not p:isOnGround() then
+            data.slashDirection = 1
+        end
+    end
 end
 
 -- A function that runs for every player that has the reiko character
@@ -271,8 +335,10 @@ function reiko.onTickPlayer(p)
                     elseif p.keys.left then
                         p.direction = -1
                     end
-                    p.keys.right = false
-                    p.keys.left = false
+                    if not reiko.moveWhileCharging then
+                        p.keys.right = false
+                        p.keys.left = false
+                    end
                     if data.charge >= reiko.chargeMax then
                         data.chargePhase = 2
                     elseif data.charge >= reiko.chargeTime then
@@ -306,8 +372,9 @@ function reiko.onTickPlayer(p)
                         sword.speedX = sword.speedX*1.5
                     end
 
-                    sword.speedX = sword.speedX+p.speedX
-                    sword.speedY = sword.speedY+p.speedY/3
+                    sword.speedX = sword.speedX+p.speedX*reiko.swordSpeedXMultiplier
+                    sword.speedY = sword.speedY+p.speedY*reiko.swordSpeedYMultiplier
+
                     data.hasSword = false
                     sword.data.player = p
                     sword.data.rinkaSword = true
@@ -331,13 +398,23 @@ function reiko.onTickPlayer(p)
             else
                 -- Sliced, maybe even diced
                 if data.slashTimer > reiko.slashTime-reiko.slashHarmTime then
-                    p.keys.right = false
-                    p.keys.left = false
+                    if not reiko.moveWhileSlashing then
+                        p.keys.right = false
+                        p.keys.left = false
+                    end
                     local swordX = p.centerX+reiko.slashOffset.x*p.direction
                     local swordY = p.centerY+reiko.slashOffset.y
                     -- Gotta harm the baddies!
                     local width = reiko.slashWidth
                     local height = reiko.slashHeight
+                    if data.slashDirection ~= 0 then
+                        local wow = width
+                        width = height
+                        height = wow
+
+                        swordX = p.centerX+reiko.slashOffset.y
+                        swordY = p.centerY+reiko.slashOffset.x*data.slashDirection
+                    end
                     if reiko.swordHarm then
                         for _,n in NPC.iterateIntersecting(swordX-width/2,swordY-height/2,swordX+width/2,swordY+height/2) do
                             if n.isValid and not (n.friendly or n.isGenerator or n.isHidden) then
@@ -642,6 +719,7 @@ function reiko.onDrawPlayer(p)
         data.chargeSound = nil
     end
 
+    -- Drawing daht sword :D
     if data.slashTimer > 0 then
         Text.print("Insert slash",p.x-camera.x,p.y-(camera.y+40))
         Text.print("sprites here",p.x-camera.x,p.y-(camera.y+20))
@@ -651,6 +729,15 @@ function reiko.onDrawPlayer(p)
         
         local width = reiko.slashWidth
         local height = reiko.slashHeight
+
+        if data.slashDirection ~= 0 then
+            local wow = width
+            width = height
+            height = wow
+
+            swordX = p.centerX+reiko.slashOffset.y
+            swordY = p.centerY+reiko.slashOffset.x*data.slashDirection
+        end
 
         Graphics.drawBox{
             priority = reiko.swordPriority,
@@ -712,8 +799,8 @@ function reiko.onDrawPlayer(p)
         speedX = speedX*1.5
     end
 
-    speedX = speedX+p.speedX
-    speedY = speedY+p.speedY/3
+    speedX = speedX+p.speedX*reiko.swordSpeedXMultiplier
+    speedY = speedY+p.speedY*reiko.swordSpeedYMultiplier
     local color = Color.red
 
     if gradient >= 1 then
