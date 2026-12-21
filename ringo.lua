@@ -196,6 +196,9 @@ ringo.stallTime = 12
 
 local muteSpinJump = false
 
+-- p.keys.down :P
+ringo.forceDownKey = {}
+
 -- A function that runs for every player that has the ringo character
 ---@param p Player
 function ringo.onTickPlayer(p)
@@ -336,13 +339,19 @@ function ringo.onTickPlayer(p)
             data.squeezes = 0
             data.superJumping = false
 
+            local down = ringo.forceDownKey[p.idx]
+
+            if down == nil then
+                down = p.rawKeys.down
+            end
+
             if ringo.canClimb then
                 --No gravity
                 p:mem(0x3A,FIELD_WORD,1)
 
                 if p.keys.up then
                     data.speedY = data.speedY-ringo.climbAccel
-                elseif p.rawKeys.down then
+                elseif down then
                     data.speedY = data.speedY+ringo.climbAccel
                 else
                     if data.speedY < 0 then
@@ -413,6 +422,7 @@ function ringo.onTickEnd()
             ringo.onTickEndPlayer(p)
         end
     end
+    ringo.forceDownKey = {}
 end
 
 -- A function that runs for every player that has the ringo character
