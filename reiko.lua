@@ -144,6 +144,14 @@ reiko.swordSpeedXMultiplier = 0.75
 ---@type number
 reiko.swordSpeedYMultiplier = 0.3
 
+-- Volume of the charging sounds
+---@type number
+reiko.chargeSoundVolume = 0.5
+
+-- How many times should the charging sounds loop (0 means looping forever)
+---@type integer
+reiko.chargeSoundLoops = 0
+
 -- Initializes reiko's data
 ---@param p Player
 local function initialize(p)
@@ -351,7 +359,7 @@ function reiko.onTickPlayer(p)
                         if (data.chargeSound and data.chargeSound.isValid) then
                             data.chargeSound:stop()
                         end
-                        data.chargeSound = SFX.play(chargeSFX[data.chargePhase+1],1,0)
+                        data.chargeSound = SFX.play(chargeSFX[data.chargePhase+1],reiko.chargeSoundVolume,reiko.chargeSoundLoops)
                     end
                 elseif data.charge >= reiko.chargeTime then
                     playTheSFX(reiko.throwSFX)
