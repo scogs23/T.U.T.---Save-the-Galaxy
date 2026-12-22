@@ -436,8 +436,8 @@ function ringo.onDrawPlayer(p)
     end
     local data = p.data.rinka
 
-    Text.print(data.charge,100,80)
-    Text.print(data.squeezes,100,100)
+    --Text.print(data.charge,100,80)
+    --Text.print(data.squeezes,100,100)
 end
 
 function ringo.onDraw()

@@ -30,6 +30,8 @@ aw.canHoldItem = true
 aw.canDoubleJump = false
 -- Whether the character's walljump is enabled. If set after initialization, it must be set through the enable/disable functions below.
 aw.enabled = true
+-- How much time it takes of holding to initiate a latch
+aw.latchTime = 1
 
 -- Wraps frame IDs into a table. Arguments correspond to powerup states. Values correspond to this: http://i.imgur.com/1dnW3g3.png
 -- Example: aw.createFrameTable(6, 6, 6, 4, 6, 6, 6) - Uses frame 6 for powerup states 1-7, except for state 4 (leaf).
@@ -133,6 +135,8 @@ local directionTable = {
 }
 local collider = Colliders.Box(0,0,1,0)
 
+local holdTimer = {}
+
 local function walljump(p)
     local idx = p.idx
     local cfg = registeredCharacters[p.character]
@@ -167,15 +171,21 @@ local function walljump(p)
     }
     for k,v in ipairs(b) do
         if directionTable[-dir](p) and atWall[idx] ~= 0 then --letting go of the wall
+            holdTimer[idx] = 0
             atWall[idx] = atWall[idx] - dir
             if atWall[idx] == 0 then
                 p.speedX = -dir
                 return
             end
-        elseif not directionTable[-dir](p) then --latching onto a wall
-            atWall[idx] = math.abs(cfg.grace) * dir
-            p.direction = dir
-            p:mem(0x50, FIELD_WORD, 0) --spinjump
+        elseif not directionTable[-dir](p) and ((p.direction == -1 and p.keys.left) or (p.direction == 1 and p.keys.right)) then --latching onto a wall
+            holdTimer[idx] = (holdTimer[idx] or 0) + 1
+            if holdTimer[idx] >= aw.latchTime then
+                atWall[idx] = math.abs(cfg.grace) * dir
+                p.direction = dir
+                p:mem(0x50, FIELD_WORD, 0) --spinjump
+            end
+        else
+            holdTimer[idx] = 0
         end
         break
         if k == #b then
