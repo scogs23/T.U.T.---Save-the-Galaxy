@@ -545,7 +545,7 @@ function reiko.onTickSword(v)
                 local coined = false
                 if n.data.rinkaYoink then
                     coined = true
-                elseif NPC.config[n.id].isinteractable and (reiko.swordReturnCollect or not data.returning) and not NPC.config[n.id].iscollectablegoal then
+                elseif n.id ~= 465 and NPC.config[n.id].isinteractable and (reiko.swordReturnCollect or not data.returning) and not NPC.config[n.id].iscollectablegoal then
                     if (reiko.swordGrab or reiko.swordCoins) then
                         data.diamonds[#data.diamonds+1] = n
                         if NPC.config[n.id].iscoin and reiko.swordCoins then
@@ -848,7 +848,7 @@ function reiko.onDrawPlayer(p)
             for _,n in NPC.iterateIntersecting(x-sWidth/2,y-sHeight/2,x+sWidth/2,y+sHeight/2) do
                 if n.isValid and not (n.friendly or n.isGenerator or n.isHidden) then
                     local coined = false
-                    if NPC.config[n.id].isinteractable and not NPC.config[n.id].iscollectablegoal then
+                    if n.id ~= 465 and NPC.config[n.id].isinteractable and not NPC.config[n.id].iscollectablegoal then
                         if n.data.rinkaYoink or ((reiko.swordGrab or reiko.swordCoins) and NPC.config[n.id].iscoin and reiko.swordCoins) then
                             coined = true
                         end
